@@ -18,7 +18,6 @@ def load_and_clean():
         if config.MAX_SENTENCES and len(sentence)>config.MAX_SENTENCES:
             break 
     return sentence         
-sentence=load_and_clean()
 def build_vocab(sentence):
     word_count=Counter(word for sent in sentence for word in sent)
     word2id={"<UNK>":0}
@@ -32,8 +31,7 @@ def build_vocab(sentence):
             count.append(freq)
     encoded_sentences =[[word2id.get(w, 0) for w in sent] for sent in sentence ]
 
-    return encoded_sentences, word2id, id2word, count
-encoders_sentence,word2id,id2wors,count=build_vocab(sentence)
+    return encoded_sentences,word2id, id2word, count
 class SkipGramDataset(Dataset):
     def __init__(self,encoders_sentence,window_size=config.WINDOW_SIZE):
            self.pair=[]
@@ -52,16 +50,12 @@ class SkipGramDataset(Dataset):
     def __getitem__(self,idx):
         center,context=self.pair[idx]
         return torch.tensor(center,dtype=torch.long),torch.tensor(context,dtype=torch.long)
-    def negative_sampling_propability(self,counts):
+def negative_sampling_propability(counts):
             # Implements P_n(w) = f(w)^0.75 / sum(f(w_j)^0.75)
-            freqs=torch.tensor(count,dtype=torch.float)
+            freqs=torch.tensor(counts,dtype=torch.float)
             freqs[0]=0.0
             problem=freqs**0.75
-            return problem/problem.sum()
-skip_gram=SkipGramDataset(encoders_sentence[:10],window_size=config.WINDOW_SIZE)
-probability=skip_gram.negative_sampling_propability(count) 
-print("Sum of all probabilities:", probability)   # Should be ~1.0
-print("Index 0 (<UNK>) prob:", probability[0])           
+            return problem/problem.sum()         
 
                                         
                      

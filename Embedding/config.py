@@ -6,4 +6,5 @@ MIN_FREQ=5
 BATCH_SIZE=512
 LEARNING_RATE=0.003
 MAX_SENTENCES=15000
+EPOCHS=3
 DEVICE="cuda" if torch.cuda.is_available() else "cpu"
