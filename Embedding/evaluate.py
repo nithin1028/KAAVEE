@@ -6,6 +6,7 @@ checkpoint = torch.load("my_embeddings.pt", weights_only=False)
 embeddings = checkpoint["embedding"]  
 word2id = checkpoint["word2id"]
 id2word = checkpoint["id2word"]
+#Normalsation v_normal=v/norm(v)
 norm_embeddings = F.normalize(embeddings, p=2, dim=1)
 def find_nearest(word, top_k=5):
     if word not in word2id:
@@ -20,7 +21,7 @@ def find_nearest(word, top_k=5):
     for score, idx in zip(top_scores[1:], top_ids[1:]):    
         print(f"  {id2word[idx.item()]:<15} (cosine sim: {score.item():.3f})")
 if __name__ == "__main__":
-    for test_word in ["king", "music", "water", "city"]:
+    for test_word in ["family", "love", "sex", "fuck"]:
         find_nearest(test_word)
     my_model_embedding_layer = nn.Embedding.from_pretrained(
         embeddings,

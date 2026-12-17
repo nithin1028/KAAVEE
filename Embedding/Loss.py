@@ -19,7 +19,6 @@ class SkipGramNegativeSampiling(nn.Module):
         u=self.input_embed(center_embed)
         v_pos=self.output_embed(pos_embed)
         v_neg= self.output_embed(neg_embed)
-        
         pos_score=torch.sum(u*v_pos,dim=1)
         pos_loss=F.logsigmoid(pos_score)
         neg_score=torch.bmm(v_neg,u.unsqueeze(2)).squeeze(2)
