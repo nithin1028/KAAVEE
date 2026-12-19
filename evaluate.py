@@ -21,7 +21,7 @@ def find_nearest(word, top_k=5):
     for score, idx in zip(top_scores[1:], top_ids[1:]):    
         print(f"  {id2word[idx.item()]:<15} (cosine sim: {score.item():.3f})")
 if __name__ == "__main__":
-    for test_word in ["family", "love", "sex", "fuck"]:
+    for test_word in ["family", "love", "student", "girl"]:
         find_nearest(test_word)
     my_model_embedding_layer = nn.Embedding.from_pretrained(
         embeddings,
