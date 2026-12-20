@@ -67,10 +67,46 @@ def forward_propagation(x_ids,target=None):
     loss=None
     if target is not None:
        loss=-(np.mean(np.log(prob[np.arange(T),target]+1e-12)))
-    cache=(x_ids,pos_ids,KEY,QUERY,VALUE,scale,mask,ctx,attenction,x1,h_per,h,x2,prob,target)
+    cache=(x_ids,pos_ids,KEY,QUERY,VALUE,scale,mask,ctx,attenction,x1,h_per,h,x2,prob,target,x0)
     return cache,logits,loss
 def back_propagation(cache):
-    (x_ids,pos,KEY,QUERY,VALUE,scale,mask,ctx,attenction,x1,h_per,h,x2,prob,target)=cache
+    (x_ids,pos_ids,KEY,QUERY,VALUE,scale,mask,ctx,attenction,x1,h_per,h,x2,prob,target,x0)=cache
     T=len(x_ids)
+    # Output + Cross-Entropy + Softmax
     grads={k:np.zeros_like(v) for k ,v in params.items()}
+    d_logits=prob.copy()
+    d_logits[np.arange(T),target]-=1 #dl/dz=pt-yt/T
+    d_logits/=T
+    params["W_lm"]=x2.T@d_logits
+    params["b_lm"]=np.sum(d_logits,axis=0)
+    d_x2=d_logits@params["W_lm"].T
+
+    # Residual Connection 2 FFN
+    d_x1=d_x2.copy()
+    grads["W2"]=h.T@d_x2
+    grads["b2"]=np.sum(d_x2,axis=0)
+    d_h_pre=(d_x2@params["W2"].T)*(h_per>0)
+    grads["W1"]=x1.T@d_h_pre
+    grads["b1"]=np.sum(d_h_pre,axis=0)
+    d_x1+=d_h_pre@params["W1"].T
+
+    #Residual 1+ causal self-attenction
+    d_x0=d_x1.copy()
+    grads["W_o"]=ctx.T@d_x1
+    d_ctx=d_x1@params["W_o"].T
+    d_attn=d_ctx@VALUE.T
+    d_V=attenction.T@d_ctx
+    dot=np.sum(d_attn*attenction,axis=-1,keepdims=True)
+    d_scores=np.where(mask==1,attenction*(d_attn-dot),0.0)/scale
+    d_Q=d_scores@KEY
+    d_K=d_scores.T@QUERY
+
+    grads["W_q"]=x0.T@d_Q
+    grads["W_k"]=x0.T@d_K
+    grads["W_v"]=x0.T@d_V
+    d_x0+=d_Q@params["W_q"].T+d_K@params["W_k"].T+d_V@params["W_v"].T
     
+    if not config.FREEZE_EMBEDDING:
+       np.add.at(grads["E_tok"],x_ids,d_x0)
+    np.add.at(grads["E_pos"],pos_ids,d_x0)
+    return grads    
