@@ -1,8 +1,10 @@
-from fastapi import Query
 import numpy as np 
 import torch 
 import config
-checkpoint=torch.load("my_embedding.pt",weights_only=False)
+import matplotlib.pyplot as plt
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print("Running on device:", device)
+checkpoint=torch.load("my_embeddings.pt",weights_only=False)
 pretrained_E=checkpoint["embedding"].detach().cpu().numpy().astype(np.float64)
 word2id=checkpoint["word2id"]
 id2word=checkpoint["id2word"]
@@ -11,7 +13,7 @@ print(f"Loaded my_embeddings.pt -> Vocab: {V}, Embed Dim: {D}")
 np.savez("my_embedding.npz",embedding=pretrained_E)
 text = """
 the king ruled the kingdom with wisdom and power
-the queen ruled the castle with grace and love
+the queen ruled the castle with Ö and love
 the king and the queen lived in the royal castle
 the prince walked in the garden near the river
 the knight rode a horse to the old castle
@@ -19,7 +21,7 @@ the river flowed beside the green forest and the village
 the people loved the wise king and the kind queen
 the young prince wanted to be a brave knight
 """
-word=text.strip()
+word=text.split()
 data=np.array([word2id.get(w,0) for w in word],dtype=np.int64)
 
 def init_mat(row,col,scale=0.1):
@@ -30,7 +32,7 @@ params={
         "W_q":init_mat(D,D),
         "W_k":init_mat(D,D),
         "W_v":init_mat(D,D),
-        "W_o":init_mat(D,config.HIDDEN_LAYERS),
+        "W_o":init_mat(D,D),
         "W1":init_mat(D,config.HIDDEN_LAYERS),
         "W2":init_mat(config.HIDDEN_LAYERS,D),
         "b1":np.zeros(config.HIDDEN_LAYERS),
@@ -40,30 +42,27 @@ params={
 }    
 def softmax(x):
     x_shift=x-np.max(x,axis=-1,keepdims=True)
-    e=np.exp(x)
+    e=np.exp(x_shift)
     return e/np.sum(e,axis=-1,keepdims=True)
 def forward_propagation(x_ids,target=None):
-    T=len(T)
+    T=len(x_ids)
     pos_ids=np.arange(T)
-    x0=params["E_tok"][x_ids]+params["E_pos"][x_ids]
+    x0=params["E_tok"][x_ids]+params["E_pos"][pos_ids]
     QUERY=x0@params["W_q"]
     KEY=x0@params["W_k"]    
     VALUE=x0@params["W_v"]
     #Masking
     scale=np.sqrt(D)
-    mask=np.tril(np.ones((T,T)))
     score=(QUERY@KEY.T)/scale
+    mask=np.tril(np.ones((T,T)))
     attenction=softmax(np.where(mask==1,score,-1e9))
     ctx=attenction@VALUE
-    attn_out=ctx@params["W_o"]
-    x1=x0+attn_out
-    h_per=x1@params["W_1"]+params["b1"]
-    h=np.max(0.0,h_per)
-    ffn_out=h@params["w2"]+params["b2"]
-    x2=x1+ffn_out
+    x1=x0+(ctx@params["W_o"])
+    h_per=x1@params["W1"]+params["b1"]
+    h=np.maximum(0.0,h_per)
+    x2=x1+(h@params["W2"]+params["b2"])
     logits=x2@params["W_lm"]+params["b_lm"]
     prob=softmax(logits)
-
     loss=None
     if target is not None:
        loss=-(np.mean(np.log(prob[np.arange(T),target]+1e-12)))
@@ -77,8 +76,8 @@ def back_propagation(cache):
     d_logits=prob.copy()
     d_logits[np.arange(T),target]-=1 #dl/dz=pt-yt/T
     d_logits/=T
-    params["W_lm"]=x2.T@d_logits
-    params["b_lm"]=np.sum(d_logits,axis=0)
+    grads["W_lm"]=x2.T@d_logits
+    grads["b_lm"]=np.sum(d_logits,axis=0)
     d_x2=d_logits@params["W_lm"].T
 
     # Residual Connection 2 FFN
@@ -109,4 +108,48 @@ def back_propagation(cache):
     if not config.FREEZE_EMBEDDING:
        np.add.at(grads["E_tok"],x_ids,d_x0)
     np.add.at(grads["E_pos"],pos_ids,d_x0)
-    return grads    
+    return grads  
+# Training 
+m={k:np.zeros_like(v) for k ,v in params.items()}
+v={k:np.zeros_like(w) for k, w in params.items()}
+beta1,beta2,adam_eps=0.9,0.99,1e-9
+cost=[]
+step=[]
+for steps in range(1,config.STEPS+1):
+    start=np.random.randint(0,len(data)-config.CONTEXT_WINOW_SIZE)
+    x_ids=data[start:start+config.CONTEXT_WINOW_SIZE]
+    y_ids=data[start+1:start+config.CONTEXT_WINOW_SIZE+1]
+    cache,_,loss=forward_propagation(x_ids,y_ids)
+    cost.append(loss)
+    step.append(steps)
+    grads=back_propagation(cache)
+    for k in params:
+        if k=="E_tok" and   config.FREEZE_EMBEDDING:
+            continue   
+        m[k]=beta1*m[k]+(1-beta1)*grads[k]
+        v[k]=beta2*v[k]+(1-beta2)*(grads[k]**2)
+        m_hat=m[k]/(1-beta1**steps)
+        v_hat=v[k]/(1-beta2**steps)
+        params[k]-=config.LR*m_hat/(np.sqrt(v_hat)+adam_eps)
+    if  steps%100==0 or steps==1:
+        print(f"Step{steps:3d}/{config.STEPS}|Loss:{loss}")
+def generate(prompt,max_new_token=20,temperature=0.7):
+    ids=[word2id.get(w,0) for w in prompt.lower().split()]
+    for _ in range(max_new_token):
+        x_cond=ids[-config.CONTEXT_WINOW_SIZE:]
+        _,logits,_=forward_propagation(x_cond)
+        probs=softmax(logits[-1]/temperature)
+        next_id=int(np.random.choice(V,p=probs))
+        ids.append(next_id)
+    return " ".join(id2word[i] for i in ids)                 
+print("\n Generate:",generate("Who ruled kingdow",max_new_token=10,temperature=0.7))    
+plt.figure(figsize=(8, 4))
+plt.plot(step, cost, linewidth=1.8, color="#2575fc", label="Cross-Entropy Loss")
+plt.title("Cost Function: Loss vs. Iteration")
+plt.xlabel("Iteration (Step)")
+plt.ylabel("Loss")
+plt.grid(True, alpha=0.3)
+plt.legend()
+plt.tight_layout()
+plt.savefig("loss_vs_iteration.png", dpi=150)
+plt.show()
