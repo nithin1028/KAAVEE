@@ -142,7 +142,7 @@ def generate(prompt,max_new_token=20,temperature=0.7):
         next_id=int(np.random.choice(V,p=probs))
         ids.append(next_id)
     return " ".join(id2word[i] for i in ids)                 
-print("\n Generate:",generate("Who ruled kingdow",max_new_token=10,temperature=0.7))    
+print("\n Generate:",generate("Who ruled kingdom",max_new_token=10,temperature=0.7))    
 plt.figure(figsize=(8, 4))
 plt.plot(step, cost, linewidth=1.8, color="#2575fc", label="Cross-Entropy Loss")
 plt.title("Cost Function: Loss vs. Iteration")
