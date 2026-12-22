@@ -1,2 +1,4 @@
 .env
 .venv
+mini_gpt.npz
+_pycache_
