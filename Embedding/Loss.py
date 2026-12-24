@@ -2,9 +2,12 @@ from functorch import dim
 import torch 
 import torch.nn as nn 
 import torch.nn.functional as F 
-from wordembedding import load_and_clean,build_vocab,negative_sampling_propability
-from wordembedding import SkipGramDataset
-import config
+from Embedding.wordembedding import load_and_clean,build_vocab,negative_sampling_propability
+from Embedding.wordembedding import SkipGramDataset
+try:
+    from Embedding import config
+except ImportError:
+    import config
 from torch.utils.data import DataLoader
 class SkipGramNegativeSampiling(nn.Module):
     def __init__(self,vocab_size,embed_dims):
@@ -36,7 +39,7 @@ def train():
     loader=DataLoader(dataset,batch_size=config.BATCH_SIZE,shuffle=True)
     neg_probs=negative_sampling_propability(counts)
     print(f"   Total training pairs: {len(dataset):,}")
-    model=SkipGramNegativeSampiling(vocab_size,config.EMBED_DIMS).to(config.DEVICE)
+    model=SkipGramNegativeSampiling(vocab_size,config.EMBED_DIM).to(config.DEVICE)
     optimister=torch.optim.Adam(model.parameters(),lr=config.LEARNING_RATE)
     print(f"4. Training on {config.DEVICE} for {config.EPOCHS} epochs...")
     for epoch in range(1,config.EPOCHS):

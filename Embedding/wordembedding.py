@@ -1,7 +1,10 @@
 from datasets import load_dataset
 import torch
 import re 
-import config
+try:
+    from Embedding import config
+except ImportError:
+    import config
 import numpy as np 
 from collections import Counter
 from torch.utils.data import Dataset
